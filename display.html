@@ -1,0 +1,46 @@
+<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wyświetlacz SIP</title>
+<style>html,body{margin:0;height:100%;background:#000;color:#111;font-family:Arial,sans-serif;font-weight:bold;overflow:hidden;--u:min(1vw,1.78vh)}
+body{display:flex;flex-direction:column}
+#top{height:calc(17*var(--u));display:flex;align-items:center;gap:calc(2*var(--u));padding:0 calc(2*var(--u));background:#f2f3f5;border-bottom:4px solid #111;white-space:nowrap}
+#top.clock{background:#282c5a;color:#fff;justify-content:space-between}
+.big{font-size:calc(11*var(--u))}.date{font-size:calc(5*var(--u));text-align:right;line-height:1.15}
+.col{flex:1;min-width:0;overflow:hidden}.head{font-size:calc(6.5*var(--u));overflow:hidden;text-overflow:ellipsis}
+.route{font-size:calc(5*var(--u));overflow:hidden}.route span{display:inline-block}
+.lab{color:#b00;font-size:calc(4*var(--u));align-self:flex-start;padding-top:1vh}.stop{flex:1;text-align:right;font-size:calc(7*var(--u));overflow:hidden;text-overflow:ellipsis}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:calc(9*var(--u));text-align:center;text-transform:uppercase}
+main img{max-width:80%;max-height:80%}small{font-size:calc(3*var(--u));color:#666;text-transform:none}#top .lab,#top .stop,#top .next{color:#111}#top.here .lab,#top.here .stop{color:#c00}#top.ann{flex-direction:column;align-items:stretch;justify-content:center;gap:0;padding:0 calc(1.5*var(--u))}
+#top.ann .lab{padding:0;line-height:1.15}#top.ann .stop{flex:none;width:100%;overflow:hidden;text-overflow:clip;white-space:nowrap;font-size:calc(7*var(--u));line-height:1.2;text-align:right}
+.stop span{display:inline-block}</style>
+<div id="top"></div><main><small id="msg"></small></main>
+<script>
+let s=null,key='',timer,anim;const top_=document.getElementById('top'),msg=document.getElementById('msg');
+function el(c,t,p=top_){const d=document.createElement('div');d.className=c;d.textContent=t;p.append(d);return d}
+function fit(d){let k=parseFloat(getComputedStyle(d).fontSize);while(d.scrollWidth>d.clientWidth&&k>12)d.style.fontSize=--k+'px'}
+function reset(c){clearTimeout(timer);if(anim)anim.cancel();top_.textContent='';top_.className=c||''}
+function clock(){reset('clock');const n=new Date();el('big',n.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'}));
+ const d=el('date',n.toLocaleDateString('pl-PL',{weekday:'long'}));el('',n.toLocaleDateString('pl-PL',{day:'numeric',month:'long',year:'numeric'}),d);
+ timer=setTimeout(s?info:clock,6000)}
+// ulice od tej, na ktorej jest biezacy (nastepny) przystanek
+function remaining(s){const n=v=>v.toLowerCase().replace(/[^\p{L}\d]/gu,''),r=s.r.map(n);let p=0;
+ for(let k=0;k<=s.i;k++){const j=r.indexOf(n(s.stops[k][1]||''),p);if(j>=0&&j<=p+3)p=j}
+ return s.r.slice(p)}
+function info(){reset();if(s.line==='0'){const h=el('head','PRZEJAZD TECHNICZNY');h.style.cssText='flex:1;text-align:center';return}
+ const b=el('big',s.line);if(/^(E-?\d|[45]\d\d$)/.test(s.line))b.style.color='#c00';
+ const c=el('col','');fit(el('head','→ '+s.head.toUpperCase(),c));if(!s.stops.length){timer=setTimeout(clock,7000);return}
+ const r=el('route','',c),t=document.createElement('span');
+ t.textContent='TRASA: '+(s.r.length?remaining(s).join(' - '):s.stops[0][0]+' - '+s.head).toUpperCase();r.append(t);
+ const over=t.offsetWidth-r.clientWidth;
+ if(over>0){anim=t.animate([{transform:'none'},{transform:`translateX(${-over}px)`}],{duration:over/80*1000,delay:2000,fill:'forwards'});timer=setTimeout(clock,over/80*1000+4000)}
+ else timer=setTimeout(clock,7000)}
+function announce(){const here=s.say==='here';reset(here?'ann here':'ann');const x=s.stops[s.i];
+ el('lab',(here?'PRZYSTANEK':'NASTĘPNY PRZYSTANEK')+(x[2]?' (NA ŻĄDANIE)':'')+':');const box=el('stop',''),n=document.createElement('span');n.textContent=x[0];box.append(n);
+ let ms=0;const w=box.clientWidth,t=n.offsetWidth;
+ if(t>w){box.style.textAlign='left';ms=(w+t)/(w/5)*1000;anim=n.animate([{transform:`translateX(${w}px)`},{transform:`translateX(${-t}px)`}],{duration:ms,iterations:Infinity})}
+ if(!here)timer=setTimeout(info,Math.max(10000,ms))}
+async function poll(){try{const t=await(await fetch('/state',{cache:'no-store'})).text();msg.textContent='';
+ if(t!==key){key=t;s=JSON.parse(t);!s?clock():s.say?announce():info()}}
+ catch(e){msg.textContent='Brak połączenia ze sterownikiem'}
+ setTimeout(poll,1000)}
+clock();poll();
+</script></html>

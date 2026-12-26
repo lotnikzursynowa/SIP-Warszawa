@@ -1,0 +1,52 @@
+<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sterownik SIP</title>
+<style>body{margin:0;padding:8px;background:#20262e;color:#eef;font:17px Arial,sans-serif;box-sizing:border-box}
+header,.row,nav{display:flex;gap:6px;flex-wrap:wrap}header{justify-content:space-between;align-items:center;border-bottom:1px solid #567;padding-bottom:6px}
+#clock{font-size:30px;font-weight:bold}#url,small{font-size:13px;word-break:break-all}h3{margin:8px 0 4px;font-size:15px;width:100%}
+input,button{font:inherit;padding:12px;border:0;border-radius:3px;background:#3b4450;color:#fff}
+input{width:100%;box-sizing:border-box;margin:8px 0;background:#fff;color:#111}#dirs{max-height:32vh;overflow:auto;margin-top:6px}
+#now{font-size:24px;text-align:right;margin:10px 0}#gps{font-size:28px;font-weight:bold;text-align:center;color:#7d5;min-height:70px}
+nav{border-top:1px dashed #789;padding-top:8px}nav button{flex:1}.red{background:#a32b2b}.green{background:#3d7a25}</style>
+<header><div id="clock"></div><button class="red" onclick="send(null)">Przerwij kurs</button></header>
+<input id="q" placeholder="Linia, np. 175 lub N24" autocomplete="off"><div class="row" id="lines"></div><div class="row" id="dirs"></div>
+<div id="now">Wybierz linię</div><div id="gps">Szukam sygnału GPS</div>
+<nav><button onclick="step(-1)">‹ Cofnij</button><button onclick="here()">Przystanek</button><button class="green" onclick="step(1)">Odjazd ›</button></nav>
+<div id="url"></div><small>Tablica boczna: ten sam adres z dopiskiem /boczny</small>
+<script>
+let data=[],cur=null,min=Infinity,out=0;const $=id=>document.getElementById(id);
+fetch('/info').then(r=>r.text()).then(t=>$('url').textContent='Adres wyświetlacza: '+t);
+fetch('/data').then(r=>r.json()).then(d=>{data=d;list()});
+fetch('/state',{cache:'no-store'}).then(r=>r.json()).then(s=>{if(s&&!cur){cur=s;$('now').textContent=s.line+' → '+s.head+(s.stops.length?': '+s.stops[s.i][0]:'')}});
+let lost=0;
+function add(box,tag,text,fn){const b=document.createElement(tag);b.textContent=text;b.onclick=fn||null;$(box).append(b)}
+function list(){const q=$('q').value.trim().toUpperCase();$('lines').textContent='';
+ data.filter(l=>l.n.toUpperCase().startsWith(q)).sort((a,b)=>(b.n.toUpperCase()===q)-(a.n.toUpperCase()===q)).slice(0,12).forEach(l=>add('lines','button',l.n,()=>variants(l)))}
+function variants(l){$('dirs').textContent='';[['Trasy główne',0],['Trasy skrócone',1]].forEach(([title,t])=>{const v=l.d.filter(d=>d.t===t);if(!v.length)return;add('dirs','h3',title);
+ v.forEach(d=>add('dirs','button','→ '+d.h+' ('+d.l+')',()=>{cur={line:l.n,head:d.h,r:d.r,stops:d.s,i:0,say:''};min=Infinity;out=0;snap=true;send(cur);nearest()}))})}
+$('q').oninput=list;
+let pos=null,snap=false;
+// po wyborze trasy ustaw najbliższy przystanek; jeśli jest już za nami, weź kolejny
+function nearest(){if(!snap||!pos||!cur||!cur.stops.length)return false;snap=false;const S=cur.stops,[a,b]=pos;let k=0;
+ S.forEach((s,j)=>{if(dist(a,b,s)<dist(a,b,S[k]))k=j});const d=dist(a,b,S[k]);if(d>1500)return false;
+ if(d>25&&k<S.length-1&&dist(a,b,S[k+1])<dist(S[k][3],S[k][4],S[k+1]))k++;
+ cur.i=k;cur.say=d<=25?'here':'next';min=Infinity;out=0;send(cur);return true}
+function step(n){snap=false;if(!cur||!cur.stops.length)return;const i=Math.max(0,Math.min(cur.stops.length-1,cur.i+n));if(i===cur.i)return;cur.i=i;cur.say=n>0?'next':'';min=Infinity;out=0;send(cur)}
+function here(){if(cur&&cur.stops.length){cur.say='here';send(cur)}}
+function send(s){if(!s)cur=null;$('now').textContent=s?s.line+' → '+s.head+(s.stops.length?': '+s.stops[s.i][0]:''):'Wyświetlacz wyłączony';
+ if(s&&s.stops.length){const name=s.stops[s.i][0];s.x=[[],[]];data.forEach(l=>{if(l.n!==s.line&&l.d.some(v=>v.s.some(p=>p[0]===name)))s.x[/^\d{1,2}$/.test(l.n)?0:1].push(l.n)})}
+ fetch('/state',{method:'POST',body:JSON.stringify(s)}).catch(()=>$('now').textContent='Brak połączenia. Uruchom program ponownie.')}
+function dist(a,b,s){const r=Math.PI/180;return 6371000*Math.hypot((s[3]-a)*r,(s[4]-b)*r*Math.cos(a*r))}
+function fix(p){const{latitude:a,longitude:b,accuracy:e}=p.coords;
+ if(e>30){pos=null;$('gps').textContent='Słaby sygnał GPS (±'+Math.round(e)+' m)';return}
+ pos=[a,b];if(nearest())return;
+ if(!cur||!cur.stops.length){$('gps').textContent='GPS działa';return}
+ // zgubiony przystanek: tylko na wybranej trasie, najpierw z przodu, potem z tyłu
+ if(min>35&&dist(a,b,cur.stops[cur.i])>150){const near=k=>k!==cur.i&&dist(a,b,cur.stops[k])<=25,all=[...cur.stops.keys()];
+  const k=all.find(k=>k>cur.i&&near(k))??all.reverse().find(near);if(k!==undefined){cur.i=k;cur.say='';min=Infinity;out=0}}
+ else if(min>35&&cur.i+1<cur.stops.length&&dist(a,b,cur.stops[cur.i+1])<=25){cur.i++;min=Infinity;out=0}
+ const d=dist(a,b,cur.stops[cur.i]);min=Math.min(min,d);$('gps').textContent=cur.stops[cur.i][0]+': '+Math.round(d)+' m';
+ if(min<=35&&d>Math.max(22,min+5)){if(++out>=2)step(1)}
+ else{out=0;if(d<=25&&cur.say!=='here')here()}}
+navigator.geolocation.watchPosition(fix,()=>$('gps').textContent='Brak GPS. Zezwól na lokalizację albo steruj ręcznie.',{enableHighAccuracy:true,maximumAge:0});
+setInterval(()=>$('clock').textContent=new Date().toLocaleTimeString('pl-PL'),500);
+</script></html>
