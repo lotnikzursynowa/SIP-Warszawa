@@ -20,13 +20,20 @@ function fit(){const k=Math.min(innerWidth/1600,innerHeight/520);$('stage').styl
 onresize=fit;fit();
 function svg(tag,a,text){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const k in a)e.setAttribute(k,a[k]);if(text!==undefined)e.textContent=text;$('g').append(e);return e}
 function groups(list){const r=[];list.forEach((v,i)=>{const g=r[r.length-1];if(g&&(g.v===v||!v))g.b=i;else r.push({v,a:i,b:i})});return r}
-function draw(s){$('g').textContent='';$('ann').textContent='';$('tr').textContent='';if(anim)anim.cancel();
+// krótki odcinek (do 2 przystanków) wciśnięty w jedną dzielnicę dołącz do niej
+function districts(a){a=a.slice();for(let again=true;again;){again=false;const g=groups(a);
+ for(let k=1;k<g.length-1;k++)if(g[k-1].v===g[k+1].v&&g[k].b-g[k].a<2){a.fill(g[k-1].v,g[k].a,g[k].b+1);again=true;break}}return a}
+function draw(s){$('num').style.borderColor='';$('g').textContent='';$('ann').textContent='';$('tr').textContent='';if(anim)anim.cancel();
  const tram=s&&/^\d{1,2}$/.test(s.line),col=tram?'#c8102e':'#7a1f6e',fast=s&&/^(E-?\d|[45]\d\d$)/.test(s.line);
  $('type').textContent=s?(tram?'tram':'bus'):'';$('type').style.background=$('kind').style.background=s?col:'transparent';
- $('num').textContent=s?s.line:'';$('num').style.color=fast?'#c00':'#1d1a2e';
+ $('num').textContent=s?s.line:'';$('num').style.borderColor='';$('num').style.color=fast?'#c00':'#1d1a2e';
  $('kind').textContent=!s?'':fast?'linia przyspieszona':/^N/.test(s.line)?'linia nocna':'linia zwykła';
  if(!s)return;const S=s.stops,n=S.length;
- if(!n){$('ann').innerHTML='<b></b>';$('ann').firstChild.textContent='→ '+s.head.toUpperCase();return}
+ // przejazd techniczny i "Za Metro": napis u góry i pasek bez kropek
+ if(!n){if(s.line==='0'){$('type').textContent=$('num').textContent=$('kind').textContent='';$('type').style.background=$('kind').style.background='transparent';$('num').style.borderColor='transparent'}
+  const e=document.createElement('b'),i=document.createElement('i');i.textContent=s.line==='0'?'PRZEJAZD TECHNICZNY':'→ '+s.head.toUpperCase();e.append(i);$('ann').style.color='#1d1a2e';$('ann').append(e);
+  e.style.marginLeft=Math.max(0,($('ann').clientWidth-e.offsetWidth)/2)+'px';
+  svg('rect',{x:378,y:313,width:1004,height:14,fill:'#7a1f6e'});return}
  const here=s.say==='here'||(!s.say&&s.i===0),b=document.createElement('b'),name=document.createElement('i');
  b.textContent=here?'PRZYSTANEK:':'NASTĘPNY PRZYSTANEK:';name.textContent=S[s.i][0].toUpperCase();b.append(name);
  $('ann').style.color=here?'#b00':'#1d1a2e';$('ann').append(b);
@@ -43,7 +50,7 @@ function draw(s){$('g').textContent='';$('ann').textContent='';$('tr').textConte
   svg('text',{transform:`translate(${cx+2},${y-16}) rotate(-45)`,'font-size':Math.min(fs,250/(p[0].length*.64)),'font-weight':(here&&i===s.i)||i===n-1?'bold':'normal',fill:past?'#99969f':here&&i===s.i?'#b00':'#1d1a2e'},p[0].toUpperCase());
   if(!past&&p[6]!=null&&S[s.i][6]!=null)svg('text',{x:cx,y:y+24,'font-size':Math.min(14,fs),'text-anchor':'middle'},(p[6]-S[s.i][6])+"'")});
  const L=g=>X(g.a)-(step/2||12),W=g=>(g.b-g.a+1)*(step||24);
- groups(S.map(p=>p[5])).forEach((g,k)=>{svg('rect',{x:L(g),y:y+30,width:W(g),height:28,fill:k%2?'#b04a5e':'#8f1d37'});
+ groups(districts(S.map(p=>p[5]))).forEach((g,k)=>{svg('rect',{x:L(g),y:y+30,width:W(g),height:28,fill:k%2?'#b04a5e':'#8f1d37'});
   const size=Math.min(15,W(g)/(g.v.length*.6));
   if(size>=9)svg('text',{x:L(g)+W(g)/2,y:y+49,'font-size':size,fill:'#fff','text-anchor':'middle'},g.v);
   else svg('text',{transform:`translate(${L(g)+W(g)/2},${y+44}) rotate(-90)`,'font-size':Math.min(8,30/(g.v.length*.55)),fill:'#fff','text-anchor':'middle'},g.v)});
